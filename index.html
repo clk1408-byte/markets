@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b0e13">
+<title>Markets</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png" type="image/png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<style>
+:root{--bg:#0b0e13;--card:#151a22;--line:#232a35;--ink:#eef2f7;--mute:#8a94a6;--up:#00b464;--down:#e5484d}
+*{box-sizing:border-box;margin:0;-webkit-tap-highlight-color:transparent}
+body{background:var(--bg);color:var(--ink);font:16px/1.35 -apple-system,Roboto,"Segoe UI",sans-serif;padding:calc(14px + env(safe-area-inset-top)) 14px calc(40px + env(safe-area-inset-bottom));max-width:640px;margin:0 auto}
+#setup h2{font-size:20px;margin:8px 4px}#setup p{color:var(--mute);margin:8px 4px}#setup form{flex-direction:column}#setup input{text-transform:none}
+header{display:flex;align-items:center;justify-content:space-between;margin:4px 4px 14px}
+h1{font-size:28px;font-weight:700;letter-spacing:-.5px}
+#status{font-size:13px;color:var(--mute);margin-top:2px}
+.btns{display:flex;gap:8px}
+button{font:inherit;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:12px;min-width:44px;height:44px;padding:0 14px;cursor:pointer}
+button:active{opacity:.6}
+.spin{display:inline-block;animation:r .8s linear infinite}@keyframes r{to{transform:rotate(360deg)}}
+.list{background:var(--card);border-radius:16px;overflow:hidden}
+.row{display:grid;grid-template-columns:minmax(0,1fr) 96px 104px;align-items:center;gap:10px;padding:14px 16px;border-top:1px solid var(--line);color:inherit;text-decoration:none}
+.row:first-child{border-top:0}
+.sym{font-size:17px;font-weight:700}
+.nm{font-size:13px;color:var(--mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.px{text-align:right;font-size:17px;font-weight:600;font-variant-numeric:tabular-nums;white-space:nowrap}
+.pill{display:inline-block;margin-top:4px;padding:3px 8px;border-radius:7px;font-size:14px;font-weight:600;color:#fff;font-variant-numeric:tabular-nums}
+.up{background:var(--up)}.down{background:var(--down)}.flat{background:#4a5263}
+svg{width:96px;height:40px;display:block}
+.err{color:var(--mute);font-size:14px;text-align:right}
+.edit .row{grid-template-columns:minmax(0,1fr) auto}
+.ctl{display:flex;gap:6px}
+.ctl button{height:40px;min-width:40px;padding:0 10px}
+.ctl .x{color:var(--down)}
+form{display:flex;gap:8px;margin-top:12px}
+input{flex:1;font:inherit;font-size:16px;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:12px;height:46px;padding:0 14px;text-transform:uppercase}
+input:focus,button:focus-visible{outline:2px solid var(--up);outline-offset:1px}
+.hint{color:var(--mute);font-size:13px;margin:8px 4px 0}
+#msg{color:var(--down);font-size:14px;margin:8px 4px 0;min-height:1em}
+.empty{padding:28px 16px;color:var(--mute);text-align:center}
+</style>
+</head>
+<body>
+<header>
+  <div><h1>Markets</h1><div id="status">Loading…</div></div>
+  <div class="btns"><button id="ref" aria-label="Refresh">↻</button><button id="ed">Edit</button></div>
+</header>
+<div id="setup" hidden>
+  <h2>Connect your price service</h2>
+  <p>Open the setup link Claude gave you on this device, or paste the two values here.</p>
+  <form id="cfg"><input id="cu" placeholder="Price service URL (https://script.google.com/…/exec)" autocomplete="off"><input id="ck" placeholder="Key" autocomplete="off"><button type="submit">Save</button></form>
+</div>
+<div id="list" class="list"></div>
+<div id="editor" hidden>
+  <form id="add"><input id="tk" placeholder="Add ticker, e.g. RY.TO" autocomplete="off" autocapitalize="characters"><button type="submit">Add</button></form>
+  <p class="hint">Use Yahoo symbols: .TO for TSX (RY.TO), plain for US (AAPL), =F for futures (GC=F).</p>
+</div>
+<p id="msg"></p>
+<script>
+{
+const $ = id => document.getElementById(id);
+let data = null, editing = false, busy = false;
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmt = (n, d=2) => n == null ? '—' : n.toLocaleString('en-CA', {minimumFractionDigits:d, maximumFractionDigits:d});
+
+function spark(q){
+  const a = q.spark || []; if (a.length < 2) return '<svg></svg>';
+  const W=96,H=40,p=3, all=a.concat([q.prev]);
+  const lo=Math.min(...all), hi=Math.max(...all), sp=(hi-lo)||1;
+  const x=i=>p+i*(W-2*p)/(a.length-1), y=v=>H-p-(v-lo)*(H-2*p)/sp;
+  const col = q.chg >= 0 ? 'var(--up)' : 'var(--down)';
+  const pts = a.map((v,i)=>x(i).toFixed(1)+','+y(v).toFixed(1)).join(' ');
+  const yb = y(q.prev).toFixed(1);
+  return `<svg viewBox="0 0 ${W} ${H}" aria-hidden="true">
+    <line x1="0" x2="${W}" y1="${yb}" y2="${yb}" stroke="#5b6476" stroke-dasharray="3 3" stroke-width="1"/>
+    <polyline points="${pts}" fill="none" stroke="${col}" stroke-width="1.8" stroke-linejoin="round"/>
+    <circle cx="${x(a.length-1)}" cy="${y(a[a.length-1])}" r="2.6" fill="${col}"/></svg>`;
+}
+
+function render(){
+  const L = $('list');
+  if (!data || !data.quotes.length){ L.innerHTML = '<div class="empty">No tickers yet — tap Edit to add one.</div>'; return; }
+  L.className = 'list' + (editing ? ' edit' : '');
+  L.innerHTML = data.quotes.map((q,i) => {
+    const head = `<div><div class="sym">${esc(q.t)}</div><div class="nm">${esc(q.error ? 'Unavailable' : q.name)}</div></div>`;
+    if (editing) return `<div class="row">${head}<div class="ctl">
+      <button data-mv="-1" data-t="${esc(q.t)}" ${i?'':'disabled'} aria-label="Move up">↑</button>
+      <button data-mv="1" data-t="${esc(q.t)}" ${i<data.quotes.length-1?'':'disabled'} aria-label="Move down">↓</button>
+      <button class="x" data-rm="${esc(q.t)}" aria-label="Remove">✕</button></div></div>`;
+    if (q.error) return `<div class="row">${head}<div></div><div class="err">No data</div></div>`;
+    const cls = q.pct > 0.004 ? 'up' : q.pct < -0.004 ? 'down' : 'flat';
+    return `<a class="row" target="_blank" rel="noopener" href="https://finance.yahoo.com/quote/${encodeURIComponent(q.t)}">${head}${spark(q)}
+      <div class="px">${fmt(q.price)}<br><span class="pill ${cls}">${q.pct>=0?'+':''}${fmt(q.pct)}%</span></div></a>`;
+  }).join('');
+}
+
+function status(txt){ $('status').textContent = txt; }
+function stamp(){
+  if (!data) return;
+  const t = new Date(data.at).toLocaleTimeString('en-CA', {hour:'numeric', minute:'2-digit'});
+  status('Updated ' + t);
+}
+function got(d){
+  data = d; busy = false; $('ref').innerHTML = '↻'; $('msg').textContent = '';
+  try { localStorage.setItem('mk', JSON.stringify(d)); } catch(e) {}
+  render(); stamp();
+}
+function fail(e){ busy = false; $('ref').innerHTML = '↻'; $('msg').textContent = (e && e.message) || 'Something went wrong'; if (data) stamp(); }
+let API = null;
+try { API = JSON.parse(localStorage.getItem('mk-api')); } catch(e) {}
+const h = new URLSearchParams(location.hash.slice(1));
+if (h.get('u') && h.get('k')) {
+  API = { u: h.get('u'), k: h.get('k') };
+  try { localStorage.setItem('mk-api', JSON.stringify(API)); } catch(e) {}
+  history.replaceState(null, '', location.pathname);
+}
+async function call(fn, ...args){
+  if (!API) { $('setup').hidden = false; status('Not connected'); return; }
+  busy = true; $('ref').innerHTML = '<span class="spin">↻</span>';
+  const q = new URLSearchParams({ k: API.k });
+  if (fn === 'getQuotes') { if (args[0]) q.set('force', '1'); }
+  else { q.set('a', {addTicker:'add', removeTicker:'remove', moveTicker:'move'}[fn]); q.set('t', args[0]); if (fn === 'moveTicker') q.set('d', args[1]); }
+  try {
+    const r = await fetch(API.u + '?' + q, { cache: 'no-store' });
+    const d = await r.json();
+    if (d.error) throw new Error(d.error === 'unauthorized' ? 'The price service rejected the key' : d.error);
+    got(d);
+  } catch (e) {
+    fail(navigator.onLine === false ? new Error('Offline — showing last prices') : e);
+  }
+}
+function refresh(force){ if (!busy) call('getQuotes', !!force); }
+
+// show last prices instantly, then fetch fresh ones
+try { const c = JSON.parse(localStorage.getItem('mk')); if (c) { data = c; render(); status('Refreshing…'); } } catch(e) {}
+refresh(false);
+setInterval(() => { if (!document.hidden && !editing) refresh(false); }, 60000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(false); });
+
+$('cfg').onsubmit = e => { e.preventDefault(); const u = $('cu').value.trim(), k = $('ck').value.trim(); if (!/^https:\/\/script\.google\.com\//.test(u) || !k) { $('msg').textContent = 'Enter the script URL and key'; return; } API = {u, k}; try { localStorage.setItem('mk-api', JSON.stringify(API)); } catch(e) {} $('setup').hidden = true; refresh(true); };
+$('ref').onclick = () => refresh(true);
+$('ed').onclick = () => { editing = !editing; $('ed').textContent = editing ? 'Done' : 'Edit'; $('editor').hidden = !editing; render(); if (!editing) refresh(true); };
+$('add').onsubmit = e => { e.preventDefault(); const v = $('tk').value.trim(); if (!v || busy) return; $('tk').value=''; status('Adding ' + v.toUpperCase() + '…'); call('addTicker', v); };
+$('list').onclick = e => {
+  const b = e.target.closest('button'); if (!b || busy) return;
+  if (b.dataset.rm) call('removeTicker', b.dataset.rm);
+  else if (b.dataset.mv) call('moveTicker', b.dataset.t, Number(b.dataset.mv));
+};
+}
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(()=>{});
+</script>
+</body>
+</html>
