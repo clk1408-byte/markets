@@ -223,8 +223,6 @@ $('list').onclick = e => {
   if (b.dataset.rm) call('removeTicker', b.dataset.rm);
   else if (b.dataset.mv) call('moveTicker', b.dataset.t, Number(b.dataset.mv));
 };
-}
-
 // ---------- pull-up headlines sheet ----------
 const sheet = $('sheet'), scrim = $('scrim'), grab = $('grab');
 function openSheet(){
@@ -277,6 +275,7 @@ function syncAway(){ sheet.classList.toggle('away', newsInView && !sheet.classLi
 if ('IntersectionObserver' in window) {
   const io = new IntersectionObserver(es => { newsInView = es[0].isIntersecting; syncAway(); }, { rootMargin: '0px 0px -120px 0px' });
   io.observe($('news'));
+}
 }
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(()=>{});
 </script>
